@@ -10,20 +10,23 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#1a1608">
   <meta name="description" content="Juego de terror de los Backrooms (Nivel 0) en WebXR para VR Box / Google Cardboard.">
-  <link rel="stylesheet" href="css/style.css?v=3.0">
+  <link rel="stylesheet" href="css/style.css?v=4.0">
 
   <!-- Motor: A-Frame 1.6.0 (única dependencia externa) -->
   <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
 
   <!-- Módulos del juego (deben cargarse antes de <a-scene>) -->
-  <script src="js/textures.js?v=3.0"></script>
-  <script src="js/audio.js?v=3.0"></script>
-  <script src="js/maze.js?v=3.0"></script>
-  <script src="js/controls.js?v=3.0"></script>
-  <script src="js/entity.js?v=3.0"></script>
-  <script src="js/stereo.js?v=3.0"></script>
-  <script src="js/items.js?v=3.0"></script>
-  <script src="js/game.js?v=3.0"></script>
+  <script src="js/textures.js?v=4.0"></script>
+  <script src="js/audio.js?v=4.0"></script>
+  <script src="js/maze.js?v=4.0"></script>
+  <script src="js/controls.js?v=4.0"></script>
+  <script src="js/entity.js?v=4.0"></script>
+  <script src="js/stereo.js?v=4.0"></script>
+  <script src="js/items.js?v=4.0"></script>
+  <script src="js/avatar.js?v=4.0"></script>
+  <script src="js/net.js?v=4.0"></script>
+  <script src="js/coop.js?v=4.0"></script>
+  <script src="js/game.js?v=4.0"></script>
 </head>
 <body>
 
@@ -32,7 +35,7 @@
     <div class="menu-box">
       <div class="flicker-title">BACKROOMS VR</div>
       <div class="subtitle">ELIGE UN NIVEL</div>
-      <div class="version">versión 3.0</div>
+      <div class="version">versión 4.0 · 2 jugadores</div>
       <div class="levels">
         <button class="level-card ui" data-level="level0" type="button">
           <span class="lc-swatch lc-level0"></span>
@@ -54,6 +57,23 @@
       <p class="lore lore-warehouse">Una bodega de concreto sin fin. Goteras, charcos, estanterías y zonas donde las lámparas murieron. Cuida la batería de tu linterna.</p>
       <p class="lore lore-pools">Pasillos de azulejos que nunca terminan, piscinas tranquilas y el goteo del agua. Parece un lugar seguro… Encuentra la puerta <span class="exit">EXIT</span>.</p>
       <label class="opt ui"><input type="checkbox" id="opt-entity" checked> Con la entidad (terror). Desmárcalo para explorar tranquilo.</label>
+
+      <!-- Modo 2 jugadores -->
+      <div class="mp ui">
+        <div class="mp-title">👥 JUGAR CON UN AMIGO</div>
+        <div class="mp-sub">Tu personaje (así te verá tu amigo):</div>
+        <div id="mp-skins"></div>
+        <div class="mp-buttons">
+          <button id="btn-host" class="secondary" type="button">CREAR SALA</button>
+          <button id="btn-join-open" class="secondary" type="button">UNIRME</button>
+        </div>
+        <div id="mp-join" class="hidden">
+          <input id="mp-code" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="Código" autocomplete="off">
+          <button id="btn-join" class="secondary" type="button">CONECTAR</button>
+        </div>
+        <div id="mp-status"></div>
+        <button id="btn-mp-leave" class="secondary small" type="button">Salir de la sala</button>
+      </div>
       <button id="btn-enter" class="big">ENTRAR</button>
       <button id="btn-enter-vrbox" class="secondary">ENTRAR EN MODO VR BOX 👓</button>
       <button id="btn-calib-menu" class="secondary small">⚙ CALIBRAR MI VISOR</button>

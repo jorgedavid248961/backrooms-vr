@@ -197,8 +197,15 @@
         E.yaw += dy2 * Math.min(1, dt * 8);
       }
 
+      animate(dt, moving, speed, d);
+
+      return d < 0.85;
+    };
+
+    function animate(dt, moving, speed, d) {
+      var tt = E.time;
       /* Animación: balanceo, espasmos y "glitch" de posición */
-      var tt = E.time, gl = (Math.random() < (E.state === 'chase' ? 0.06 : 0.015)) ? 0.08 : 0;
+      var gl = (Math.random() < (E.state === 'chase' ? 0.06 : 0.015)) ? 0.08 : 0;
       g.position.set(E.pos.x + (Math.random() - 0.5) * gl, 0, E.pos.z + (Math.random() - 0.5) * gl);
       g.rotation.y = E.yaw;
       var walk = moving ? Math.sin(tt * speed * 3.2) : 0;
@@ -217,8 +224,27 @@
       // Amenaza 0..1 para audio y luces.
       var raw = Math.max(0, 1 - d / 14);
       E.threat += (raw - E.threat) * Math.min(1, dt * 3);
+    }
 
-      return d < 0.85;
+    /* ---------- Modo 2 jugadores (invitado): la IA corre en el celular del anfitrión ----------
+       Aquí sólo se coloca donde dice la red y se anima. player = tu posición (para la amenaza). */
+    E.puppet = function (dt, net, player) {
+      E.time += dt;
+      if (net) {
+        if (Math.abs(net.x - E.pos.x) + Math.abs(net.z - E.pos.z) > 3) { E.pos.x = net.x; E.pos.z = net.z; }
+        var k = Math.min(1, dt * 10);
+        E.pos.x += (net.x - E.pos.x) * k; E.pos.z += (net.z - E.pos.z) * k;
+        var dy = net.yaw - E.yaw;
+        while (dy > Math.PI) dy -= Math.PI * 2;
+        while (dy < -Math.PI) dy += Math.PI * 2;
+        E.yaw += dy * k;
+        E.state = net.state || 'wander';
+      }
+      var ox = E.lastPX === undefined ? E.pos.x : E.lastPX, oz = E.lastPZ === undefined ? E.pos.z : E.lastPZ;
+      var moving = Math.abs(E.pos.x - ox) + Math.abs(E.pos.z - oz) > 0.2 * dt;
+      E.lastPX = E.pos.x; E.lastPZ = E.pos.z;
+      var speed = { chase: 2.6, investigate: 1.9, search: 1.6, wander: 1.25 }[E.state] || 1.25;
+      animate(dt, moving, speed, Math.sqrt(dist2(E.pos, player)));
     };
 
     return E;

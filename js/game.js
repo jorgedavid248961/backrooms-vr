@@ -54,6 +54,8 @@
       cam3.add(this.scareMesh);
 
       BRItems.initFlashlight(cam3, this.el.object3D);
+      BRItems.onPick = function (i) { BRCoop.onLocalPick(i); };
+      BRCoop.init(this);
       BRItems.setHudVisible(false);
       this.installStereo();
       this.bindUI();
@@ -62,7 +64,8 @@
     },
 
     /* ---------- Construcción del nivel elegido en el menú ---------- */
-    buildLevel: function (theme, withEntity) {
+    // seed: 0 = mapa aleatorio; en 2 jugadores la manda el anfitrión para que el mapa sea igual.
+    buildLevel: function (theme, withEntity, seed) {
       var scene = this.el.object3D;
       this.destroyLevel();
       var root = new THREE.Group();
@@ -71,7 +74,8 @@
       G.level = theme;
       G.withEntity = withEntity;
       // Semilla nueva en cada partida: el mapa nunca es igual.
-      G.maze = BRMaze.build(root, { theme: theme, seed: (Math.random() * 1e9) | 1, envMap: theme === 'warehouse' ? this.getEnvMap() : null });
+      seed = seed || ((Math.random() * 1e9) | 1);
+      G.maze = BRMaze.build(root, { theme: theme, seed: seed, envMap: theme === 'warehouse' ? this.getEnvMap() : null });
       var fogColor, density;
       if (theme === 'warehouse') {
         root.add(new THREE.AmbientLight(0xffe2bf, 0.16));
@@ -91,7 +95,7 @@
       G.entity = withEntity ? BREntity.create(root, G.maze) : null;
       this.placePlayer();
       if (G.entity) G.entity.reset(G.maze.startCell);
-      BRItems.populate(root, G.maze, true);
+      BRItems.populate(root, G.maze, true, seed);
     },
 
     // Libera el nivel anterior (geometrías, materiales y texturas).
@@ -133,7 +137,10 @@
 
     placePlayer: function () {
       var m = G.maze;
-      this.rig.object3D.position.set(m.start.x, this.rig.object3D.position.y, m.start.z);
+      var ox = 0, oz = 0;
+      // 2 jugadores: el invitado aparece un paso al lado del anfitrión (dentro de la misma celda).
+      if (BRNet.role === 'guest') { if (m.startYaw === -90) oz = 0.8; else ox = 0.8; }
+      this.rig.object3D.position.set(m.start.x + ox, this.rig.object3D.position.y, m.start.z + oz);
       this.rig.object3D.rotation.set(0, THREE.MathUtils.degToRad(m.startYaw), 0);
     },
 
@@ -143,15 +150,16 @@
       // Selección de nivel y entidad (se recuerda en el celular).
       var prefs = { level: 'level0', entity: true };
       try { var sp = JSON.parse(localStorage.getItem('br-menu') || 'null'); if (sp) prefs = sp; } catch (e) { /* noop */ }
+      this.prefs = prefs;
       function paintMenu() {
         document.querySelectorAll('.level-card').forEach(function (c) { c.classList.toggle('sel', c.dataset.level === prefs.level); });
         $('opt-entity').checked = !!prefs.entity;
         document.body.dataset.level = prefs.level;
       }
       document.querySelectorAll('.level-card').forEach(function (c) {
-        c.addEventListener('click', function () { prefs.level = c.dataset.level; paintMenu(); });
+        c.addEventListener('click', function () { prefs.level = c.dataset.level; paintMenu(); BRCoop.onPrefs(); });
       });
-      $('opt-entity').addEventListener('change', function () { prefs.entity = $('opt-entity').checked; });
+      $('opt-entity').addEventListener('change', function () { prefs.entity = $('opt-entity').checked; BRCoop.onPrefs(); });
       paintMenu();
       function paintRecords() {
         document.querySelectorAll('[data-rec]').forEach(function (el) {
@@ -163,7 +171,11 @@
 
       function enter(withStereo, calib) {
         try { localStorage.setItem('br-menu', JSON.stringify(prefs)); } catch (e) { /* noop */ }
-        if (!G.maze) self.buildLevel(prefs.level, prefs.entity);
+        if (!G.maze) {
+          var ch = BRCoop.levelChoice(prefs);
+          self.buildLevel(ch.level, ch.entity, ch.seed);
+        }
+        if (BRCoop.isHost()) BRCoop.onPrefs(); // el amigo recibe el mapa exacto
         paintRecords();
         // 1) Permisos de orientación en iOS 13+ (debe ocurrir dentro del gesto).
         try {
@@ -243,9 +255,14 @@
       $('end').classList.add('hidden');
     },
 
-    restart: function () {
+    // fromHost = el anfitrión ya mandó la semilla nueva (somos el invitado).
+    restart: function (fromHost) {
+      // 2 jugadores: sólo el anfitrión reinicia; el invitado se lo pide.
+      if (BRCoop.isGuest() && !fromHost) { BRCoop.send({ t: 'reqRestart' }); BRItems.say('Esperando a tu amigo…'); return; }
+      var cfg = BRCoop.isGuest() && BRCoop.cfg;
+      var seed = BRCoop.restartChoice();
       // Mapa nuevo en cada partida.
-      this.buildLevel(G.level, G.withEntity);
+      this.buildLevel(cfg ? cfg.level : G.level, cfg ? cfg.entity : G.withEntity, seed);
       BRAudio.restoreHum();
       BRAudio.startAmbient();
       this.startGame();
@@ -395,6 +412,7 @@
     },
 
     showEnd: function (title, lines, color, cls) {
+      lines = lines.filter(Boolean);
       BRTextures.drawHud(this.hud, title, lines, color);
       $('end-title').textContent = title;
       $('end-sub').innerHTML = lines.join('<br>');
@@ -421,21 +439,47 @@
         G.time += dt;
         var grace = G.time < 8;
         var info = { noise: BRControls.noise, visible: BRItems.on || !G.maze.isDark(p.x, p.z) };
-        var caught = G.entity ? G.entity.update(dt, p, info, grace) : false;
+        var caught = false, threat = 0;
+        if (G.entity && BRCoop.isGuest()) {
+          // Invitado: la entidad la mueve el celular del anfitrión.
+          G.entity.puppet(dt, BRCoop.enemy, p);
+          threat = G.entity.threat;
+        } else if (G.entity) {
+          // Anfitrión (o 1 jugador): la entidad persigue al jugador más cercano.
+          var r = BRCoop.remotePlaying() && BRCoop.remote, target = p, tInfo = info, friend = false;
+          if (r && r.seed === G.maze.seed) {
+            var ep = G.entity.pos;
+            var dMe = (ep.x - p.x) * (ep.x - p.x) + (ep.z - p.z) * (ep.z - p.z);
+            var dFr = (ep.x - r.x) * (ep.x - r.x) + (ep.z - r.z) * (ep.z - r.z);
+            if (dFr < dMe) { friend = true; target = { x: r.x, z: r.z }; tInfo = { noise: r.n, visible: !!r.v }; }
+          }
+          var got = G.entity.update(dt, target, tInfo, grace);
+          if (friend) {
+            var dm = Math.sqrt((G.entity.pos.x - p.x) * (G.entity.pos.x - p.x) + (G.entity.pos.z - p.z) * (G.entity.pos.z - p.z));
+            threat = Math.max(0, 1 - dm / 14);
+            if (got) { BRCoop.send({ t: 'caught', who: 'guest' }); this.friendCaught(); }
+          } else {
+            threat = G.entity.threat;
+            caught = got;
+          }
+        }
         G.maze.update(dt, p, G.entity ? G.entity.pos : null);
-        BRAudio.setThreat(G.entity ? G.entity.threat : 0);
+        BRAudio.setThreat(threat);
         if (BRItems.update(dt, p, t, G.maze)) BRAudio.unlock();
 
         var ex = G.maze.exit, dx = p.x - ex.x, dz = p.z - ex.z, near = dx * dx + dz * dz < 1.4 * 1.4;
-        if (near && ex.open) this.win();
-        else if (caught) this.caught();
+        if (G.state !== 'playing') { /* el amigo fue atrapado este cuadro */ }
+        else if (near && ex.open) { BRCoop.onLocalWin(); this.win(); }
+        else if (caught) { if (BRCoop.isHost()) BRCoop.send({ t: 'caught', who: 'host' }); this.caught(); }
         else if (near && !this.lockedMsg) {
           this.lockedMsg = true;
           BRItems.say('Cerrada: faltan ' + (BRItems.total - BRItems.notes) + ' notas');
         } else if (!near) this.lockedMsg = false;
       } else {
+        if (G.entity && BRCoop.isGuest()) G.entity.puppet(dt, BRCoop.enemy, p);
         G.maze.update(dt, G.state === 'menu' ? null : p, G.state === 'caught' && G.entity ? G.entity.pos : null);
       }
+      BRCoop.update(dt);
 
       // Animación del susto.
       if (this.scareMesh.visible) {
@@ -474,7 +518,24 @@
       this.hudMesh.visible = false;
     },
 
-    win: function () {
+    // 2 jugadores: la entidad atrapó a tu amigo (sin susto en tu pantalla).
+    friendCaught: function () {
+      G.state = 'caught';
+      BRItems.setHudVisible(false);
+      BRAudio.stopAmbient();
+      if (navigator.vibrate) navigator.vibrate(150);
+      G.restartAt = performance.now() + 1500;
+      this.showEnd('ATRAPARON A TU AMIGO', [
+        'Duraron ' + Math.floor(G.time) + ' s · notas ' + BRItems.notes + '/' + BRItems.total + '.',
+        'Toca la pantalla, pulsa un botón',
+        'o la tecla R para jugar otra vez.'
+      ], '#ff4a3a', 'lose');
+      this.hudMesh.visible = isVRView(this.el);
+      $('end').classList.toggle('hidden', isVRView(this.el));
+    },
+
+    // byFriend = tu amigo llegó a la salida (ganan los dos).
+    win: function (byFriend) {
       G.state = 'won';
       BRItems.setHudVisible(false);
       BRAudio.stopAmbient();
@@ -482,7 +543,8 @@
       G.restartAt = performance.now() + 1500;
       var secs = Math.max(1, Math.floor(G.time));
       var isNew = this.saveRecord(G.level, secs);
-      this.showEnd('¡ESCAPASTE!', [
+      this.showEnd(byFriend ? '¡ESCAPARON!' : (BRCoop.connected() ? '¡ESCAPARON!' : '¡ESCAPASTE!'), [
+        byFriend ? 'Tu amigo encontró la salida.' : (BRCoop.connected() ? 'Encontraste la salida.' : ''),
         'Tiempo: ' + fmtTime(secs) + (isNew ? '  ·  ¡NUEVO RÉCORD!' : '  ·  récord ' + fmtTime(this.getRecord(G.level))),
         'Toca la pantalla, pulsa un botón',
         'o la tecla R para jugar otra vez.'
