@@ -44,7 +44,10 @@
   I.say = function (text) { I.msg = text; I.msgT = 2.5; };
 
   /* ---------- Colocar notas y pilas en un nivel recién creado ---------- */
-  I.populate = function (root, maze, needNotes) {
+  // seed: con la misma semilla los dos jugadores ven los objetos en el mismo lugar.
+  var rand = Math.random;
+  I.populate = function (root, maze, needNotes, seed) {
+    rand = seed ? BRTextures.rng(seed ^ 0x5bd1e995) : Math.random;
     I.battery = 100; I.on = true; I.notes = 0; I.msg = ''; I.msgT = 0;
     I.total = needNotes ? NOTES : 0;
     I.items = [];
@@ -69,7 +72,7 @@
           if (used[key(c)] || c.d < 5) return;
           var mind = 1e9;
           chosen.forEach(function (o) { mind = Math.min(mind, Math.abs(o.cx - c.cx) + Math.abs(o.cz - c.cz)); });
-          var score = mind + Math.random() * 2.5;
+          var score = mind + rand() * 2.5;
           if (score > bestScore) { bestScore = score; best = c; }
         });
         if (!best) break;
@@ -84,7 +87,7 @@
     var any = cells.filter(function (c) { return !used[key(c)]; });
     for (var b = 0; b < BATTERIES; b++) {
       var pool = (b % 2 === 0 && dark.length) ? dark : any;
-      var c = pool[Math.floor(Math.random() * pool.length)];
+      var c = pool[Math.floor(rand() * pool.length)];
       if (!c || used[key(c)]) { b--; if (any.length < 2) break; any = any.filter(function (x) { return !used[key(x)]; }); dark = dark.filter(function (x) { return !used[key(x)]; }); continue; }
       used[key(c)] = 1;
       I.items.push(makeBattery(root, maze, c));
@@ -94,7 +97,7 @@
 
   function offsetPos(maze, c) {
     var p = maze.center(c.cx, c.cz);
-    return { x: p.x + (Math.random() - 0.5) * 1.2, z: p.z + (Math.random() - 0.5) * 1.2 };
+    return { x: p.x + (rand() - 0.5) * 1.2, z: p.z + (rand() - 0.5) * 1.2 };
   }
 
   function makeNote(root, maze, c, index) {
@@ -142,7 +145,7 @@
       I.spot.intensity = inten;
     }
     // Objetos.
-    (I.items || []).forEach(function (it) {
+    (I.items || []).forEach(function (it, idx) {
       if (!it.alive) return;
       it.ph += dt;
       if (it.type === 'note') { it.mesh.rotation.y += dt * 1.2; it.mesh.position.y = 1.2 + Math.sin(it.ph * 2) * 0.06; }
@@ -151,6 +154,7 @@
       if (dx * dx + dz * dz < PICK_RADIUS * PICK_RADIUS) {
         it.alive = false;
         it.mesh.visible = false;
+        if (I.onPick) I.onPick(idx);
         if (it.type === 'battery') {
           I.battery = Math.min(100, I.battery + PICKUP_CHARGE);
           if (!I.on) I.on = true;
@@ -170,6 +174,26 @@
     if (I.msgT > 0) { I.msgT -= dt; if (I.msgT <= 0) I.msg = ''; }
     if (I.hud) I.hud.draw({ battery: I.battery, on: I.on, notes: I.notes, total: I.total, stamina: BRControls.stamina, msg: I.msg });
     return opened;
+  };
+
+  /* ---------- Modo 2 jugadores: tu amigo recogió el objeto número idx ---------- */
+  // Devuelve true si con eso se juntaron todas las notas.
+  // silent = al unirse tarde: sólo quitar lo que el amigo ya había recogido.
+  I.remotePick = function (idx, maze, silent) {
+    var it = (I.items || [])[idx];
+    if (!it || !it.alive) return false;
+    it.alive = false;
+    it.mesh.visible = false;
+    if (it.type !== 'note') { if (!silent) I.say('Tu amigo tomó una pila'); return false; }
+    I.notes++;
+    if (!silent && window.BRAudio && BRAudio.pickup) BRAudio.pickup(true);
+    if (I.notes >= I.total) {
+      I.say('¡Tu amigo juntó la última nota! Salida abierta');
+      maze.setExitOpen(true);
+      return true;
+    }
+    I.say('Tu amigo encontró la nota ' + I.notes + ' de ' + I.total);
+    return false;
   };
 
   I.setHudVisible = function (v) { if (I.hudMesh) I.hudMesh.visible = v; };

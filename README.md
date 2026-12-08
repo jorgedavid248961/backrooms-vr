@@ -1,4 +1,4 @@
-# Backrooms VR — versión 3.0
+# Backrooms VR — versión 4.0
 
 Juego de terror psicológico de los Backrooms (Nivel 0, Las Piscinas y Nivel 1 · La Bodega) hecho con **A-Frame 1.6.0** para jugarse en un visor **VR Box / Google Cardboard** desde el navegador del celular. Los sonidos se generan con Web Audio API. Las texturas del Nivel 0 y las Piscinas se dibujan con Canvas; la Bodega usa texturas PBR de concreto en `assets/level1/`.
 
@@ -19,6 +19,17 @@ Juego de terror psicológico de los Backrooms (Nivel 0, Las Piscinas y Nivel 1 �
 - **Correr:** más rápido pero gasta energía, y la entidad te oye desde lejos.
 - **Entidad más lista:** te oye si caminas cerca o corres, va a investigar el ruido y, si te pierde de vista, te busca alrededor de donde te vio. Con la linterna apagada en la oscuridad sólo te ve de cerca.
 - **Récords:** tu mejor tiempo por nivel se guarda en el celular y aparece en el menú.
+
+## 2 jugadores (v4)
+Juega con un amigo, cada uno con su celular. Los dos ven el mismo laberinto y se ven entre sí como un personaje.
+1. Los dos abren el juego y eligen su **personaje** (Hazmat, Oficinista, Explorador o Robot) en el recuadro *Jugar con un amigo*.
+2. Uno toca **CREAR SALA** y le aparece un **código de 4 números**. Ese jugador elige el nivel.
+3. El otro toca **UNIRME**, escribe el código y toca **CONECTAR**.
+4. Cuando diga *Conectado*, los dos tocan **ENTRAR** o **ENTRAR EN MODO VR BOX**.
+
+Reglas: las notas se comparten (la que junta uno cuenta para los dos), la entidad persigue al que tenga más cerca, si atrapa a uno pierden los dos y si uno llega a la salida abierta escapan los dos. Sólo quien creó la sala puede reiniciar; el otro se lo pide tocando la pantalla.
+
+Cómo funciona: conexión directa WebRTC entre los dos celulares con [PeerJS](https://peerjs.com/) (se descarga sólo al usar este modo). El servidor gratuito de PeerJS sólo sirve para que los celulares se encuentren con el código. Funciona mejor con los dos en la misma red Wi-Fi; con datos móviles puede tardar más o, en algunas redes, no conectar.
 
 ## Controles
 | Dispositivo | Cómo caminar | Mirar |
@@ -49,6 +60,9 @@ js/controls.js    gamepad, táctil, mirada y teclado
 js/entity.js      IA de la entidad
 js/stereo.js      render VR Box calibrable con corrección de lentes
 js/items.js       linterna, batería, pilas y notas
+js/avatar.js      personaje del amigo y sus skins (2 jugadores)
+js/net.js         conexión WebRTC con PeerJS y código de sala
+js/coop.js        sincronización 2 jugadores: mapa, entidad, notas, victoria
 js/game.js        estados, niveles, récords, susto, victoria y modo VR Box
 assets/level1/    texturas de concreto de la Bodega (color, normal, rough)
 tools/gen_level1_textures.py  generador de esas texturas (Python + numpy + Pillow)
